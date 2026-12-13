@@ -1,69 +1,81 @@
-# Turso CLI para Windows (Builds no oficiales)
+# Turso CLI para Windows (builds no oficiales)
 
 [![Build & Release](https://github.com/meitrix8208/turso-cli-windows/actions/workflows/main.yml/badge.svg)](https://github.com/meitrix8208/turso-cli-windows/actions/workflows/main.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/tursodatabase/turso-cli/blob/main/LICENSE)
 
-Este repositorio genera automáticamente **builds no oficiales del Turso CLI para Windows (turso.exe)**, basados en los tags del repositorio original [`tursodatabase/turso-cli`](https://github.com/tursodatabase/turso-cli).
+Ejecutables `turso.exe` para **Windows x64**, compilados automáticamente desde los releases oficiales de [`tursodatabase/turso-cli`](https://github.com/tursodatabase/turso-cli).
 
-Cada domingo (o manualmente), se verifica si existe una nueva versión y, si es así, se compila un ejecutable para Windows y se publica automáticamente como un [release](https://github.com/meitrix8208/turso-cli-windows/releases).
+> [!WARNING]
+> Esto **no es una distribución oficial** ni tiene relación con Turso. El código es el del proyecto original sin modificaciones; solo se compila para Windows, que upstream no publica como binario. Para soporte, usa el [repositorio oficial](https://github.com/tursodatabase/turso-cli) y su [documentación](https://docs.turso.tech/cli/introduction).
 
----
+## Instalación
 
-## 📥 Descarga rápida
+En PowerShell:
 
-Visita la [sección de releases](https://github.com/meitrix8208/turso-cli-windows/releases) para descargar la última versión disponible de `turso.exe`.
+```powershell
+# 1. Descargar el binario y sus checksums
+$dir = "$env:LOCALAPPDATA\Programs\turso"
+New-Item -ItemType Directory -Force $dir | Out-Null
+$base = "https://github.com/meitrix8208/turso-cli-windows/releases/latest/download"
+Invoke-WebRequest "$base/turso.exe"     -OutFile "$dir\turso.exe"
+Invoke-WebRequest "$base/checksums.txt" -OutFile "$dir\checksums.txt"
 
----
+# 2. Verificar la integridad (debe imprimir True)
+$esperado = (Get-Content "$dir\checksums.txt").Split(' ')[0]
+$real = (Get-FileHash "$dir\turso.exe" -Algorithm SHA256).Hash.ToLower()
+$real -eq $esperado
 
-## 🛠️ ¿Qué es Turso CLI?
-
-Turso CLI es una herramienta de línea de comandos para interactuar con [Turso](https://turso.tech), una base de datos distribuida optimizada para edge computing. Puedes:
-
-- Crear y administrar bases de datos
-- Ejecutar queries SQL
-- Replicar datos entre regiones
-- Autenticarse con GitHub, entre otras funcionalidades
-
-Consulta la [documentación oficial](https://docs.turso.tech/reference/turso-cli) para más detalles.
-
----
-
-## ⚙️ Automatización del Build
-
-Este repositorio usa **GitHub Actions** para:
-
-- Verificar semanalmente si existe una nueva versión (`tag`) en el repositorio oficial
-- Compilar el ejecutable `turso.exe` para Windows (`GOOS=windows`, `GOARCH=amd64`)
-- Publicar el ejecutable como un nuevo release
-
-También puedes ejecutar manualmente el workflow indicando una versión específica.
-
----
-
-## 🧪 Uso básico del CLI
-
-```bash
-turso auth signup      # Registrarse
-turso auth login       # Iniciar sesión con GitHub
-turso db create        # Crear base de datos
-turso db list          # Listar bases de datos
-turso db shell <db>    # Abrir consola SQL
-turso db replicate <db> <region>  # Replicar base de datos
+# 3. Añadir la carpeta al PATH del usuario (solo la primera vez)
+$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+if ($path -notlike "*$dir*") {
+  [Environment]::SetEnvironmentVariable('Path', "$path;$dir", 'User')
+}
 ```
 
----
+Abre una terminal nueva y comprueba:
 
-## 📝 Nota importante
+```powershell
+turso --version
+```
 
-⚠️ **Este proyecto NO es una distribución oficial.**  
-El binario `turso.exe` generado es una **compilación no oficial** basada en el código fuente del proyecto original.
+También puedes descargar `turso.exe` a mano desde la [página de releases](https://github.com/meitrix8208/turso-cli-windows/releases/latest).
 
-Si necesitas soporte oficial, visita el repositorio original: [tursodatabase/turso-cli](https://github.com/tursodatabase/turso-cli).
+### Actualizar
 
----
+Repite los pasos 1 y 2: siempre descargan la última versión publicada.
 
-## 🧑‍💻 Licencia
+## Uso rápido
 
-Este proyecto sigue la [licencia MIT](https://github.com/tursodatabase/turso-cli/blob/main/LICENSE) del repositorio original.
+```powershell
+turso auth login          # iniciar sesión
+turso db create mi-db     # crear una base de datos
+turso db list             # listar bases de datos
+turso db shell mi-db      # abrir una consola SQL
+```
 
----
+Referencia completa: [documentación de Turso CLI](https://docs.turso.tech/cli/introduction).
+
+## Cómo funciona
+
+Un único workflow de GitHub Actions ([`main.yml`](.github/workflows/main.yml)) se ejecuta cada domingo a las 05:00 UTC:
+
+1. Consulta el último release de `tursodatabase/turso-cli`.
+2. Si aquí todavía no existe el release `build-vX.Y.Z`, compila esa versión en `windows-latest` con la versión de Go que indica el `go.mod` de upstream.
+3. Ejecuta `turso.exe --version` y comprueba que coincide con el tag; si no, no publica nada.
+4. Publica `turso.exe` y `checksums.txt` (SHA-256) como release.
+
+Si un build falla, no se crea el release y la versión se vuelve a intentar el domingo siguiente.
+
+### Compilar una versión concreta
+
+Desde la pestaña **Actions → Turso CLI Build and Release → Run workflow**, indicando la versión (`X.Y.Z`, sin `v`), o con `gh`:
+
+```powershell
+gh workflow run main.yml -f version=1.0.34
+```
+
+Si esa versión ya está publicada, el workflow termina sin hacer nada. Las versiones antiguas se publican sin marcarse como *Latest*.
+
+## Licencia
+
+MIT, igual que el [proyecto original](https://github.com/tursodatabase/turso-cli/blob/main/LICENSE).
