@@ -2,123 +2,140 @@ name: Turso CLI Build and Release
 
 on:
   schedule:
-    # Ejecutar cada domingo
+    # Cada domingo a las 05:00 UTC
     - cron: '0 5 * * 0'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Versión específica para compilar (sin el prefijo v)'
+        description: 'Versión a compilar, formato X.Y.Z sin prefijo v (vacío = última de upstream)'
         required: false
         type: string
 
-jobs:
-  check-tags:
-    runs-on: ubuntu-latest
-    outputs:
-      new_version: ${{ steps.check-tags.outputs.new_version }}
-      found_new_tag: ${{ steps.check-tags.outputs.found_new_tag }}
-    
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        
-      - name: Check for new tags
-        id: check-tags
-        run: |
-          LAST_VERSION_FILE=".last_version"
-          
-          # Si se proporciona una versión específica, usarla
-          if [ ! -z "${{ github.event.inputs.version }}" ]; then
-            echo "Se solicitó compilar la versión: ${{ github.event.inputs.version }}"
-            echo "new_version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-            echo "found_new_tag=true" >> $GITHUB_OUTPUT
-            echo "${{ github.event.inputs.version }}" > $LAST_VERSION_FILE
-            git config --local user.email "action@github.com"
-            git config --local user.name "GitHub Action"
-            git add $LAST_VERSION_FILE
-            if ! git diff --cached --quiet; then
-              git commit -m "Actualizar última versión a ${{ github.event.inputs.version }}"
-              git push
-            fi
-            exit 0
-          fi
-          
-          # Si no existe el archivo, crear con versión vacía
-          if [ ! -f $LAST_VERSION_FILE ]; then
-            echo "" > $LAST_VERSION_FILE
-          fi
-          
-          LAST_VERSION=$(cat $LAST_VERSION_FILE)
-          
-          # Obtener los tags ordenados por fecha (más reciente primero)
-          TAGS=$(curl -s https://api.github.com/repos/tursodatabase/turso-cli/tags | jq -r '.[].name' | sort -Vr)
-          
-          # Obtener el tag más reciente (sin el prefijo v)
-          LATEST_TAG=$(echo "$TAGS" | head -n 1 | sed 's/^v//')
-          
-          echo "Última versión procesada: $LAST_VERSION"
-          echo "Versión más reciente disponible: $LATEST_TAG"
-          
-          # Comprobar si hay una nueva versión
-          if [ "$LATEST_TAG" != "$LAST_VERSION" ] && [ ! -z "$LATEST_TAG" ]; then
-            echo "¡Se encontró una nueva versión: $LATEST_TAG!"
-            echo "new_version=$LATEST_TAG" >> $GITHUB_OUTPUT
-            echo "found_new_tag=true" >> $GITHUB_OUTPUT
-            
-            # Actualizar el archivo de última versión
-            echo "$LATEST_TAG" > $LAST_VERSION_FILE
-            
-            # Guardar cambios en el repositorio
-            git config --local user.email "action@github.com"
-            git config --local user.name "GitHub Action"
-            git add $LAST_VERSION_FILE
-            if ! git diff --cached --quiet; then
-              git commit -m "Actualizar última versión a $LATEST_TAG"
-              git push
-            fi
-          else
-            echo "No se encontraron nuevas versiones o la versión más reciente ya fue procesada."
-            echo "found_new_tag=false" >> $GITHUB_OUTPUT
-          fi
-        shell: bash
+permissions: {}
 
-  build-and-release:
-    needs: check-tags
-    if: needs.check-tags.outputs.found_new_tag == 'true'
+concurrency:
+  group: turso-release
+  cancel-in-progress: false
+
+jobs:
+  check:
     runs-on: ubuntu-latest
-    
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      version: ${{ steps.decide.outputs.version }}
+      latest: ${{ steps.decide.outputs.latest }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-      
-      - name: Build Turso CLI
-        run: |
-          version="${{ needs.check-tags.outputs.new_version }}"
-          ldflags="-s -w -X github.com/tursodatabase/turso-cli/internal/cmd.version=v${version}"
-          command="go install -ldflags='${ldflags}' github.com/tursodatabase/turso-cli/cmd/turso@v${version} && cp /go/bin/windows_amd64/turso.exe ."
-          
-          docker run --rm -v ${PWD}:/usr/src/app -w /usr/src/app -e GOOS=windows -e GOARCH=amd64 golang:1.25-alpine sh -c "$command"
+      - name: Decidir versión a compilar
+        id: decide
         shell: bash
-      
-      - name: Verify version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "--- Verificando binario ---"
-          file turso.exe
-          echo "Tamaño: $(du -h turso.exe | cut -f1)"
-      
-      - name: Create Release
-        id: create_release
+          set -euo pipefail
+          SEMVER='^[0-9]+\.[0-9]+\.[0-9]+$'
+
+          UPSTREAM_TAG=$(gh api repos/tursodatabase/turso-cli/releases/latest --jq .tag_name)
+          UPSTREAM="${UPSTREAM_TAG#v}"
+          if [[ ! "$UPSTREAM" =~ $SEMVER ]]; then
+            echo "::error::Último release de upstream con formato inesperado: '$UPSTREAM_TAG'"
+            exit 1
+          fi
+          echo "Último release upstream: v$UPSTREAM"
+
+          VERSION="${INPUT_VERSION:-$UPSTREAM}"
+          VERSION="${VERSION#v}"
+          if [[ ! "$VERSION" =~ $SEMVER ]]; then
+            echo "::error::Versión inválida: '$INPUT_VERSION' (se espera X.Y.Z)"
+            exit 1
+          fi
+
+          if gh release view "build-v$VERSION" -R "$REPO" >/dev/null 2>&1; then
+            echo "::notice::build-v$VERSION ya está publicada; no hay nada que compilar."
+            BUILD=false
+          else
+            echo "Se compilará v$VERSION"
+            BUILD=true
+          fi
+
+          LATEST=false
+          [ "$VERSION" = "$UPSTREAM" ] && LATEST=true
+
+          {
+            echo "build=$BUILD"
+            echo "version=$VERSION"
+            echo "latest=$LATEST"
+          } >> "$GITHUB_OUTPUT"
+
+  build-release:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - name: Checkout de turso-cli v${{ needs.check.outputs.version }}
+        uses: actions/checkout@v7
+        with:
+          repository: tursodatabase/turso-cli
+          ref: v${{ needs.check.outputs.version }}
+
+      - name: Instalar Go (versión del go.mod de upstream)
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Compilar turso.exe
+        run: |
+          set -euo pipefail
+          go build -trimpath \
+            -ldflags "-s -w -X github.com/tursodatabase/turso-cli/internal/cmd.version=v${VERSION}" \
+            -o turso.exe ./cmd/turso
+          ls -l turso.exe
+
+      - name: Verificar que el binario arranca
+        run: |
+          set -euo pipefail
+          OUT=$(./turso.exe --version)
+          echo "$OUT"
+          if [[ "$OUT" != *"v${VERSION}"* ]]; then
+            echo "::error::turso.exe --version no muestra v${VERSION}"
+            exit 1
+          fi
+
+      - name: Generar checksums
+        run: |
+          set -euo pipefail
+          sha256sum turso.exe > checksums.txt
+          cat checksums.txt
+
+      - name: Publicar release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: "build-v${{ needs.check-tags.outputs.new_version }}"
-          name: "Turso CLI Build v${{ needs.check-tags.outputs.new_version }}"
-          body: |
-            Build automático del Turso CLI v${{ needs.check-tags.outputs.new_version }}
-            
-            Este es un build no oficial generado automáticamente basado en el tag v${{ needs.check-tags.outputs.new_version }} del repositorio oficial.
-          draft: false
-          prerelease: false
+          tag_name: build-v${{ needs.check.outputs.version }}
+          name: Turso CLI Build v${{ needs.check.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          make_latest: ${{ needs.check.outputs.latest }}
           files: |
             turso.exe
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            checksums.txt
+          body: |
+            Build no oficial de Turso CLI **v${{ needs.check.outputs.version }}** para Windows x64.
+
+            Compilado desde el tag [v${{ needs.check.outputs.version }}](https://github.com/tursodatabase/turso-cli/releases/tag/v${{ needs.check.outputs.version }}) del repositorio oficial.
+
+            Verificar la descarga (PowerShell):
+
+            ```powershell
+            (Get-FileHash .\turso.exe -Algorithm SHA256).Hash.ToLower()
+            ```
+
+            El resultado debe coincidir con el hash de `checksums.txt`.
