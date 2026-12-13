@@ -1,6 +1,6 @@
 # Turso CLI para Windows (builds no oficiales)
 
-[![Build & Release](https://github.com/meitrix8208/turso-cli-windows/actions/workflows/main.yml/badge.svg)](https://github.com/meitrix8208/turso-cli-windows/actions/workflows/main.yml)
+[![Build & Release](https://github.com/marr-cloud/turso-cli-windows/actions/workflows/main.yml/badge.svg)](https://github.com/marr-cloud/turso-cli-windows/actions/workflows/main.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue)](https://github.com/tursodatabase/turso-cli/blob/main/LICENSE)
 
 Ejecutables `turso.exe` para **Windows x64**, compilados automáticamente desde los releases oficiales de [`tursodatabase/turso-cli`](https://github.com/tursodatabase/turso-cli).
@@ -16,14 +16,17 @@ En PowerShell:
 # 1. Descargar el binario y sus checksums
 $dir = "$env:LOCALAPPDATA\Programs\turso"
 New-Item -ItemType Directory -Force $dir | Out-Null
-$base = "https://github.com/meitrix8208/turso-cli-windows/releases/latest/download"
+$base = "https://github.com/marr-cloud/turso-cli-windows/releases/latest/download"
 Invoke-WebRequest "$base/turso.exe"     -OutFile "$dir\turso.exe"
 Invoke-WebRequest "$base/checksums.txt" -OutFile "$dir\checksums.txt"
 
-# 2. Verificar la integridad (debe imprimir True)
+# 2. Verificar la integridad (si no coincide, borra el binario y se detiene)
 $esperado = (Get-Content "$dir\checksums.txt").Split(' ')[0]
 $real = (Get-FileHash "$dir\turso.exe" -Algorithm SHA256).Hash.ToLower()
-$real -eq $esperado
+if ($real -ne $esperado) {
+  Remove-Item "$dir\turso.exe"
+  throw "El checksum de turso.exe no coincide; descarga cancelada."
+}
 
 # 3. Añadir la carpeta al PATH del usuario (solo la primera vez)
 $path = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -38,7 +41,7 @@ Abre una terminal nueva y comprueba:
 turso --version
 ```
 
-También puedes descargar `turso.exe` a mano desde la [página de releases](https://github.com/meitrix8208/turso-cli-windows/releases/latest).
+También puedes descargar `turso.exe` a mano desde la [página de releases](https://github.com/marr-cloud/turso-cli-windows/releases/latest).
 
 ### Actualizar
 

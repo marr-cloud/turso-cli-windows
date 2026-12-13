@@ -53,13 +53,20 @@ jobs:
             exit 1
           fi
 
-          if gh release view "build-v$VERSION" -R "$REPO" >/dev/null 2>&1; then
+          # BEGIN release-check
+          # Solo un 404 significa "no existe"; cualquier otro error de la API aborta
+          # para no recompilar ni sobrescribir un release ya publicado.
+          if ERR=$(gh api "repos/$REPO/releases/tags/build-v$VERSION" 2>&1 >/dev/null); then
             echo "::notice::build-v$VERSION ya está publicada; no hay nada que compilar."
             BUILD=false
-          else
+          elif [[ "$ERR" == *"HTTP 404"* ]]; then
             echo "Se compilará v$VERSION"
             BUILD=true
+          else
+            echo "::error::No se pudo comprobar si existe build-v$VERSION: $ERR"
+            exit 1
           fi
+          # END release-check
 
           LATEST=false
           [ "$VERSION" = "$UPSTREAM" ] && LATEST=true
