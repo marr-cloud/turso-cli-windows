@@ -18,6 +18,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # GitHub desactiva los workflows programados tras 60 días sin actividad en el repo.
+  # Como ya no se hacen commits automáticos, se re-habilita el workflow en cada
+  # ejecución programada (mismo mecanismo que liskin/gh-workflow-keepalive).
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Re-habilitar este workflow
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh api -X PUT "repos/$REPO/actions/workflows/main.yml/enable"
+
   check:
     runs-on: ubuntu-latest
     permissions:

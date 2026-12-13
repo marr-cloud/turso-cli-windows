@@ -69,6 +69,8 @@ Un único workflow de GitHub Actions ([`main.yml`](.github/workflows/main.yml)) 
 
 Si un build falla, no se crea el release y la versión se vuelve a intentar el domingo siguiente.
 
+Como el workflow ya no hace commits, cada ejecución programada se re-habilita a sí misma vía API para que GitHub no lo desactive tras 60 días sin actividad en el repo. Si aun así apareciera como deshabilitado, actívalo con `gh workflow enable main.yml`.
+
 ### Compilar una versión concreta
 
 Desde la pestaña **Actions → Turso CLI Build and Release → Run workflow**, indicando la versión (`X.Y.Z`, sin `v`), o con `gh`:
