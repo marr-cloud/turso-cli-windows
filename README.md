@@ -47,6 +47,13 @@ También puedes descargar `turso.exe` a mano desde la [página de releases](http
 
 Repite los pasos 1 y 2: siempre descargan la última versión publicada.
 
+> [!IMPORTANT]
+> El actualizador integrado de Turso (`turso update` y la actualización automática diaria) ejecuta `curl … | sh`, que no funciona en Windows. Desactívalo una vez después de instalar:
+>
+> ```powershell
+> turso config set autoupdate off
+> ```
+
 ## Uso rápido
 
 ```powershell

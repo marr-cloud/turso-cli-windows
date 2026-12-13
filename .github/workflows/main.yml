@@ -54,13 +54,27 @@ jobs:
           set -euo pipefail
           SEMVER='^[0-9]+\.[0-9]+\.[0-9]+$'
 
-          UPSTREAM_TAG=$(gh api repos/tursodatabase/turso-cli/releases/latest --jq .tag_name)
-          UPSTREAM="${UPSTREAM_TAG#v}"
-          if [[ ! "$UPSTREAM" =~ $SEMVER ]]; then
-            echo "::error::Último release de upstream con formato inesperado: '$UPSTREAM_TAG'"
-            exit 1
+          # Último release de upstream. Si falla o tiene un formato raro, solo es fatal
+          # cuando no se pidió una versión explícita (sin él no se sabe qué compilar).
+          UPSTREAM=""
+          if UPSTREAM_TAG=$(gh api repos/tursodatabase/turso-cli/releases/latest --jq .tag_name 2>&1); then
+            UPSTREAM="${UPSTREAM_TAG#v}"
+            if [[ "$UPSTREAM" =~ $SEMVER ]]; then
+              echo "Último release upstream: v$UPSTREAM"
+            else
+              PROBLEMA="formato inesperado: '$UPSTREAM_TAG'"
+              UPSTREAM=""
+            fi
+          else
+            PROBLEMA="$UPSTREAM_TAG"
           fi
-          echo "Último release upstream: v$UPSTREAM"
+          if [ -z "$UPSTREAM" ]; then
+            if [ -z "$INPUT_VERSION" ]; then
+              echo "::error::No se pudo obtener el último release de upstream ($PROBLEMA)"
+              exit 1
+            fi
+            echo "::warning::No se pudo obtener el último release de upstream ($PROBLEMA); se compila la versión pedida sin marcarla como Latest."
+          fi
 
           VERSION="${INPUT_VERSION:-$UPSTREAM}"
           VERSION="${VERSION#v}"
